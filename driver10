@@ -1,0 +1,325 @@
+qabool/
+├─ settings.gradle.kts
+├─ build.gradle.kts
+└─ app/
+   ├─ build.gradle.kts
+   ├─ proguard-rules.pro
+   └─ src/main/
+      ├─ AndroidManifest.xml
+      ├─ res/
+      │  ├─ values/strings.xml
+      │  └─ xml/accessibility_service_config.xml
+      └─ java/com/qabool/driver/
+         ├─ MainActivity.kt
+         ├─ data/
+         │  ├─ Models.kt
+         │  └─ SettingsRepository.kt
+         ├─ license/
+         │  └─ LicenseManager.kt
+         ├─ service/
+         │  ├─ AcceptAccessibilityService.kt
+         │  └─ OfferParser.kt
+         └─ ui/
+            ├─ MainViewModel.kt
+            ├─ theme/Theme.kt
+            ├─ components/Common.kt
+            └─ screens/{Home,Filters,Subscription}Screen.kt
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+rootProject.name = "Qabool"
+include(":app")
+plugins {
+    id("com.android.application")            version "8.5.2"  apply false
+    id("org.jetbrains.kotlin.android")       version "2.0.20" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.0.20" apply false
+    id("org.jetbrains.kotlin.plugin.serialization") version "2.0.20" apply false
+}
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
+}
+
+android {
+    namespace = "com.qabool.driver"
+    compileSdk = 34
+    defaultConfig {
+        applicationId = "com.qabool.driver"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = 1
+        versionName = "1.0.0"
+    }
+    buildFeatures { compose = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+}
+
+dependencies {
+    val bom = platform("androidx.compose:compose-bom:2024.09.00")
+    implementation(bom)
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.activity:activity-compose:1.9.2")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.5")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.5")
+    implementation("androidx.datastore:datastore-preferences:1.1.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+}
+-keepattributes *Annotation*, InnerClasses
+-keepclassmembers class com.qabool.driver.data.** { *; }
+-keep,includedescriptorclasses class com.qabool.driver.**$$serializer { *; }
+-keepclasseswithmembers class com.qabool.driver.** { kotlinx.serialization.KSerializer serializer(...); }
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+
+    <application
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Material3.Dark.NoActionBar">
+
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".service.AcceptAccessibilityService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+    </application>
+</manifest>
+<accessibility-service
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds|flagIncludeNotImportantViews"
+    android:canRetrieveWindowContent="true"
+    android:notificationTimeout="100"
+    android:description="@string/accessibility_description" />
+<resources>
+    <string name="app_name">قَبول</string>
+    <string name="accessibility_description">يستخدم «قَبول» خدمة الوصول لقراءة شاشة تطبيقات النقل وتطبيق فلاتر القبول التي ضبطتها، ثم قبول الرحلة تلقائيًا. لا يتم إرسال أي بيانات خارج جهازك.</string>
+</resources>
+package com.qabool.driver.data
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class Country(val label: String, val flag: String, val curLabel: String) {
+    JO("الأردن", "🇯🇴", "د.أ"),
+    SA("السعودية", "🇸🇦", "ر.س")
+}
+
+@Serializable
+enum class PriceMode { FASTEST_ABOVE_MIN, BETWEEN_RANGE }
+
+/** كل تطبيق: حزمه (قد تتغيّر بين إصدارات)، ونصوص زر القبول المحتملة */
+@Serializable
+enum class RideApp(
+    val display: String,
+    val packages: Set<String>,
+    val acceptLabels: List<String>,
+    val countries: List<Country>
+) {
+    JEENY("Jeeny", setOf("com.jeeny.app", "com.jeeny.driver"),
+        listOf("قبول", "قبول الرحلة", "استلام الطلب", "Accept", "Accept ride"),
+        listOf(Country.JO, Country.SA)),
+
+    PETRA_RIDE("Petra Ride", setOf("com.petraride.driver", "com.petraride.app"),
+        listOf("قبول", "قبول الرحلة", "Accept"),
+        listOf(Country.JO)),
+
+    UBER("Uber Driver", setOf("com.ubercab.driver"),
+        listOf("Accept", "قبول", "قبول الرحلة"),
+        listOf(Country.JO, Country.SA)),
+
+    CAREEM("Careem Captain", setOf("com.careem.acma"),
+        listOf("قبول", "قبول الطلب", "Accept"),
+        listOf(Country.JO, Country.SA)),
+
+    BOLT("Bolt Driver", setOf("com.bolt.driver"),
+        listOf("Accept", "قبول"),
+        listOf(Country.SA));
+}
+
+@Serializable
+data class AppConfig(
+    val enabled: Boolean = false,
+    val priceMode: PriceMode = PriceMode.FASTEST_ABOVE_MIN,
+    val minPrice: Double = 3.0,
+    val maxPrice: Double = 9.0,
+    val maxPickupMinutes: Int = 6,
+    val acceptWithoutDestination: Boolean = false
+)
+
+@Serializable
+data class Settings(
+    val masterEnabled: Boolean = false,
+    val country: Country = Country.JO,
+    val dryRun: Boolean = false,
+    val apps: Map<RideApp, AppConfig> = RideApp.entries.associateWith { AppConfig() }
+) {
+    fun cfg(app: RideApp) = apps[app] ?: AppConfig()
+}
+package com.qabool.driver.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.Json
+
+private val Context.settingsStore by preferencesDataStore("qabool_settings")
+private val KEY = stringPreferencesKey("settings_json")
+private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+class SettingsRepository(private val context: Context) {
+
+    val settings: Flow<Settings> = context.settingsStore.data.map { prefs ->
+        prefs[KEY]?.let { runCatching { json.decodeFromString(Settings.serializer(), it) }.getOrNull() }
+            ?: Settings()
+    }
+
+    /** Yaml-less آمن: نقرأ داخل edit ثم نكتب، فتبقى القيم متسقة */
+    suspend fun update(block: (Settings) -> Settings) {
+        context.settingsStore.edit { prefs ->
+            val cur = prefs[KEY]
+                ?.let { runCatching { json.decodeFromString(Settings.serializer(), it) }.getOrNull() }
+                ?: Settings()
+            prefs[KEY] = json.encodeToString(Settings.serializer(), block(cur))
+        }
+    }
+}
+package com.qabool.driver.license
+
+import android.content.Context
+import android.provider.Settings
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.security.KeyFactory
+import java.security.MessageDigest
+import java.security.PublicKey
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
+
+@Serializable
+data class LicensePayload(
+    val kid: String = "qbl-2026-01",
+    val plan: String = "PRO",
+    val iat: Long = 0L,
+    val exp: Long = 0L,
+    val dev: String? = null      // بصمة جهاز اختيارية
+)
+
+sealed interface LicenseState {
+    data class Active(val plan: String, val expiresAt: Long) : LicenseState
+    data class Expired(val expiresAt: Long) : LicenseState
+    data object Missing : LicenseState
+    data class Invalid(val reason: String) : LicenseState
+}
+
+object LicenseVerifier {
+    /** ضع هنا المفتاح العام (DER/Base64) الذي يولّده سكربت الإصدار */
+    private const val PUBLIC_KEY_B64 = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE_REPLACE_ME"
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private fun key(): PublicKey =
+        KeyFactory.getInstance("EC")
+            .generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(PUBLIC_KEY_B64)))
+
+    private fun b64(s: String): ByteArray =
+        Base64.getUrlDecoder().decode(s.padEnd((s.length + 3) / 4 * 4, '='))
+
+    fun verify(token: String, deviceId: String): Pair<LicenseState, Long> {
+        val parts = token.trim().split(".")
+        if (parts.size != 3 || parts[0] != "QBL1")
+            return LicenseState.Invalid("صيغة المفتاح غير صحيحة") to -1L
+
+        return runCatching {
+            val payloadBytes = b64(parts[1])
+            val sigBytes = b64(parts[2])
+
+            val ok = Signature.getInstance("SHA256withECDSA").run {
+                initVerify(key()); update(payloadBytes); verify(sigBytes)
+            }
+            if (!ok) return LicenseState.Invalid("توقيع المفتاح غير صالح") to -1L
+
+            val p = json.decodeFromString(LicensePayload.serializer(), payloadBytes.decodeToString())
+            if (p.exp <= System.currentTimeMillis()) return LicenseState.Expired(p.exp) to p.exp
+            if (!p.dev.isNullOrBlank() && !p.dev.equals(deviceId, ignoreCase = true))
+                return LicenseState.Invalid("هذا المفتاح مرتبط بجهاز آخر") to p.exp
+
+            LicenseState.Active(p.plan, p.exp) to p.exp
+        }.getOrElse { LicenseState.Invalid("تعذر قراءة المفتاح") to -1L }
+    }
+}
+
+private val Context.licenseStore by preferencesDataStore("qabool_license")
+private val KEY_TOKEN = stringPreferencesKey("license_token")
+
+fun deviceFingerprint(ctx: Context): String {
+    val raw = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"
+    val d = MessageDigest.getInstance("SHA-256").digest((raw + ctx.packageName).toByteArray())
+    return d.take(8).joinToString("") { "%02x".format(it) }
+}
+
+class LicenseManager(private val context: Context) {
+
+    val state: Flow<LicenseState> = context.licenseStore.data.map { prefs ->
+        val token = prefs[KEY_TOKEN] ?: return@map LicenseState.Missing
+        LicenseVerifier.verify(token, deviceFingerprint(context)).first
+    }
+
+    suspend fun rawToken(): String? = null // اقرأها من الواجهة عبر state فقط
+
+    suspend fun activate(input: String): String {
+        val (st, _) = LicenseVerifier.verify(input, deviceFingerprint(context))
+        return when (st) {
+            is LicenseState.Active -> {
+                context.licenseStore.edit { it[KEY_TOKEN] = input.trim() }
+                "تم التنشيط — خطة ${st.plan}"
+            }
+            is LicenseState.Expired   -> "هذا المفتاح منتهي الصلاحية"
+            is LicenseState.Invalid   -> st.reason
+            LicenseState.Missing      -> "لم تُدخل مفتاحًا"
+        }
+    }
+
+    suspend fun clear() = context.licenseStore.edit { it.remove(KEY_TOKEN) }
+}
